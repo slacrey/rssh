@@ -84,34 +84,23 @@ impl ProtocolDetector {
         let buffer = &mut self.buffer;
         let buffer_slice = buffer.make_contiguous();
 
-        // Check for trzsz send header
-        if buffer_slice.starts_with(b"::TRZSZ:TRANSFER:S:") {
-            let consumed = b"::TRZSZ:TRANSFER:S:".len();
-            self.buffer.drain(0..consumed);
-            return Some(DetectionResult {
-                kind: ProtocolKind::Trzsz(TrzszTransferKind::Send),
-                consumed,
-            });
-        }
+        let prefixes: &[(&[u8], TrzszTransferKind)] = &[
+            (b"::TRZSZ:TRANSFER:S:", TrzszTransferKind::Send),
+            (b"::TRZSZ:TRANSFER:R:", TrzszTransferKind::Receive),
+            (b"::TRZSZ:TRANSFER:D:", TrzszTransferKind::Drag),
+        ];
 
-        // Check for trzsz receive header
-        if buffer_slice.starts_with(b"::TRZSZ:TRANSFER:R:") {
-            let consumed = b"::TRZSZ:TRANSFER:R:".len();
-            self.buffer.drain(0..consumed);
-            return Some(DetectionResult {
-                kind: ProtocolKind::Trzsz(TrzszTransferKind::Receive),
-                consumed,
-            });
-        }
-
-        // Check for trzsz drag header
-        if buffer_slice.starts_with(b"::TRZSZ:TRANSFER:D:") {
-            let consumed = b"::TRZSZ:TRANSFER:D:".len();
-            self.buffer.drain(0..consumed);
-            return Some(DetectionResult {
-                kind: ProtocolKind::Trzsz(TrzszTransferKind::Drag),
-                consumed,
-            });
+        for (prefix, kind) in prefixes {
+            // Search for prefix anywhere in the buffer
+            if let Some(pos) = buffer_slice.windows(prefix.len()).position(|w| w == *prefix) {
+                // Consume everything from the start through the prefix
+                let consumed = pos + prefix.len();
+                self.buffer.drain(0..consumed);
+                return Some(DetectionResult {
+                    kind: ProtocolKind::Trzsz(*kind),
+                    consumed,
+                });
+            }
         }
 
         None

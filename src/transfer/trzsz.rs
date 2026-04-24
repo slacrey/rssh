@@ -105,7 +105,14 @@ pub fn encode_trzsz(data: &[u8], escape_all: bool) -> Vec<u8> {
                 result.push(0xEE);
                 result.push(0x31);
             }
-            b if escape_all && is_control_char(b) => {
+            0x7F if escape_all => {
+                // DEL: encode as 0xEE + 'l' (following trzsz-go convention)
+                result.push(0xEE);
+                result.push(b'l');
+            }
+            // Control chars 0x00-0x19 map to 0xEE + 'A'-'Z'
+            // (0x1A-0x1F are NOT escaped as they'd fall outside A-Z range)
+            b if escape_all && b <= 0x19 && b != b'\n' && b != b'\r' => {
                 result.push(0xEE);
                 result.push(b'A' + b);
             }
@@ -135,17 +142,26 @@ pub fn decode_trzsz(data: &[u8]) -> Result<Vec<u8>, String> {
                         result.push(0x7E);
                         i += 2;
                     }
+                    b'l' => {
+                        // DEL (0x7F)
+                        result.push(0x7F);
+                        i += 2;
+                    }
                     b if (b'A'..=b'Z').contains(&b) => {
                         result.push(b - b'A');
                         i += 2;
                     }
                     _ => {
-                        return Err(format!("Invalid escape sequence: 0xEE followed by 0x{:02X}", next));
+                        // Unknown escape — pass through the 0xEE literally
+                        result.push(0xEE);
+                        i += 1;
                     }
                 }
             }
             0xEE => {
-                return Err("Incomplete escape sequence: 0xEE at end of data".into());
+                // Incomplete escape at end — pass through
+                result.push(0xEE);
+                i += 1;
             }
             b => {
                 result.push(b);
@@ -155,10 +171,6 @@ pub fn decode_trzsz(data: &[u8]) -> Result<Vec<u8>, String> {
     }
 
     Ok(result)
-}
-
-fn is_control_char(byte: u8) -> bool {
-    (byte <= 0x1F && byte != b'\n' && byte != b'\r') || byte == 0x7F
 }
 
 pub fn build_client_hello(version: &str, escape_all: bool) -> Vec<u8> {
@@ -312,13 +324,15 @@ mod tests {
 
     #[test]
     fn decode_incomplete_escape() {
-        let result = decode_trzsz(&[0xEE]);
-        assert!(result.is_err());
+        // Incomplete escape at end is passed through literally
+        let result = decode_trzsz(&[0xEE]).unwrap();
+        assert_eq!(result, vec![0xEE]);
     }
 
     #[test]
     fn decode_invalid_escape() {
-        let result = decode_trzsz(&[0xEE, 0xFF]);
-        assert!(result.is_err());
+        // Unknown escape sequence passes 0xEE through, then decodes 0xFF normally
+        let result = decode_trzsz(&[0xEE, 0xFF]).unwrap();
+        assert_eq!(result, vec![0xEE, 0xFF]);
     }
 }
