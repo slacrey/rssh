@@ -3,6 +3,7 @@ mod config;
 mod i18n;
 mod import_export;
 mod ssh;
+mod transfer;
 mod ui;
 
 use clap::{Parser, Subcommand};
