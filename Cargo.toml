@@ -1,0 +1,38 @@
+[package]
+name = "rssh"
+version = "0.1.0"
+edition = "2021"
+description = "Rust TUI SSH connection manager"
+authors = ["linfeng"]
+license = "MIT"
+repository = "https://github.com/linfeng/rssh"
+keywords = ["ssh", "tui", "terminal", "connection-manager"]
+categories = ["command-line-utilities"]
+
+[profile.release]
+opt-level = "s"     # 优化二进制体积
+lto = true          # 链接时优化
+codegen-units = 1   # 单编译单元，更好的优化
+strip = true        # 去除调试符号
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+dirs = "6"
+clap = { version = "4", features = ["derive"] }
+thiserror = "2"
+ratatui = "0.30"
+crossterm = "0.29"
+tui-input = "0.11"
+keyring = "3"
+aes-gcm = "0.10"
+argon2 = "0.5"
+base64 = "0.22"
+hex = "0.4"
+rand_core = "0.6"
+portable-pty = "0.9"
+itertools = "0.14"
+
+[dev-dependencies]
+tempfile = "3"

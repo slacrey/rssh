@@ -1,0 +1,54 @@
+{
+  "reviewer": "security-lens",
+  "findings": [
+    {
+      "title": "sshpass 密码参数通过命令行暴露",
+      "severity": "P1",
+      "section": "Unit 7: SSH 连接与导入导出",
+      "why_it_matters": "密码作为命令行参数传递会通过进程列表工具（如 ps）暴露，增加密码泄露风险。",
+      "finding_type": "error",
+      "autofix_class": "present",
+      "suggested_fix": "使用 SSH_ASKPASS 替代 sshpass 以避免密码在命令行暴露。",
+      "confidence": 0.9,
+      "evidence": [
+        "Key Technical Decisions #11：密码认证连接使用 sshpass 辅助，密码通过命令行传递"
+      ]
+    },
+    {
+      "title": "AES 主密码强度要求缺失",
+      "severity": "P2",
+      "section": "Deferred to Implementation",
+      "why_it_matters": "弱主密码会削弱 AES-256-GCM 加密保护的有效性。",
+      "finding_type": "omission",
+      "autofix_class": "present",
+      "suggested_fix": "明确主密码最低强度要求（建议至少 8 字符）并在设置时验证。",
+      "confidence": 0.75,
+      "evidence": [
+        "Open Question #109：主密码最低强度要求推迟到实现时决定"
+      ]
+    },
+    {
+      "title": "密钥文件权限检查时机不明确",
+      "severity": "P2",
+      "section": "Deferred to Implementation",
+      "why_it_matters": "仅在保存时检查权限可能导致后续权限变更未被发现。",
+      "finding_type": "omission",
+      "autofix_class": "present",
+      "suggested_fix": "在连接时再次检查密钥文件权限，确保不大于 0600。",
+      "confidence": 0.7,
+      "evidence": [
+        "Open Question #110：密钥文件权限是否在连接时检查推迟到实现时决定"
+      ]
+    }
+  ],
+  "residual_risks": [
+    "Windows TUI 渲染兼容性",
+    "Linux 无桌面环境时 keyring 不可用",
+    "exec ssh 后 rssh 状态丢失"
+  ],
+  "deferred_questions": [
+    "sshpass 与 SSH_ASKPASS 选择",
+    "主密码强度具体要求",
+    "密钥文件权限检查时机"
+  ]
+}
