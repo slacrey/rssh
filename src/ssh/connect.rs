@@ -139,6 +139,34 @@ pub fn connect_ssh(conn: &Connection, config: &AppConfig) -> ConnectResult {
     }
 }
 
+/// 执行 SSH 连接，使用 PTY 模式（支持 rz/sz/trz/tsz 文件传输）。
+/// 如果 PTY 创建失败，回退到 Stdio::inherit 模式。
+pub fn connect_ssh_pty(conn: &Connection, config: &AppConfig) -> ConnectResult {
+    match crate::ssh::pty::PtySession::new(conn, config) {
+        Ok(pty) => {
+            // 终端已恢复到正常模式（在 connect_selected 中），设置 raw mode
+            if let Err(_) = crossterm::terminal::enable_raw_mode() {
+                // 无法设置 raw mode，回退到 Stdio::inherit
+                return connect_ssh(conn, config);
+            }
+
+            let result = crate::ssh::relay::run_relay(pty);
+
+            match result {
+                crate::ssh::relay::RelayResult::Success => ConnectResult::Success,
+                crate::ssh::relay::RelayResult::Failed(_) => {
+                    ConnectResult::Failed(SshError::Unknown(-1))
+                }
+                crate::ssh::relay::RelayResult::Terminated => ConnectResult::Success,
+            }
+        }
+        Err(_) => {
+            // PTY 创建失败，回退到 Stdio::inherit 模式（不支持文件传输）
+            connect_ssh(conn, config)
+        }
+    }
+}
+
 /// 创建 SSH_ASKPASS 临时脚本用于密码认证
 /// 返回 (脚本路径, 环境变量设置)
 pub fn create_askpass_script(password: &str) -> io::Result<(std::path::PathBuf, Vec<(String, String)>)> {

@@ -376,8 +376,8 @@ impl App {
             return;
         }
 
-        // 执行 SSH 连接
-        let result = crate::ssh::connect::connect_ssh(&conn, &self.config);
+        // 执行 SSH 连接（PTY 模式，支持文件传输）
+        let result = crate::ssh::connect::connect_ssh_pty(&conn, &self.config);
 
         // 重新进入 TUI
         if let Err(e) = crate::ssh::connect::enter_tui_mode() {
