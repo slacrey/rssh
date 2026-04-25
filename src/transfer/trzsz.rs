@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrzszDirection {
     Receive,
@@ -14,6 +15,7 @@ pub enum TrzszState {
 
 #[derive(Debug)]
 pub struct TrzszRelay {
+    #[allow(dead_code)]
     direction: TrzszDirection,
     state: TrzszState,
     version: String,
@@ -147,7 +149,7 @@ pub fn decode_trzsz(data: &[u8]) -> Result<Vec<u8>, String> {
                         result.push(0x7F);
                         i += 2;
                     }
-                    b if (b'A'..=b'Z').contains(&b) => {
+                    b if b.is_ascii_uppercase() => {
                         result.push(b - b'A');
                         i += 2;
                     }
@@ -196,8 +198,7 @@ pub fn parse_hello(msg: &str) -> Option<(String, bool)> {
     ];
 
     for prefix in prefixes.iter() {
-        if msg.starts_with(prefix) {
-            let suffix = &msg[prefix.len()..];
+        if let Some(suffix) = msg.strip_prefix(prefix) {
             if let Some((version, escape_part)) = suffix.split_once('>') {
                 if let Some(escape_str) = escape_part.strip_prefix(':') {
                     let escape_str = escape_str.trim_end();

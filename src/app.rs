@@ -73,12 +73,11 @@ impl App {
             .connections
             .iter()
             .filter(|c| {
-                if !self.search_term.is_empty() {
-                    if !c.name.to_lowercase().contains(&self.search_term.to_lowercase())
-                        && !c.host.to_lowercase().contains(&self.search_term.to_lowercase())
-                    {
-                        return false;
-                    }
+                if !self.search_term.is_empty()
+                    && !c.name.to_lowercase().contains(&self.search_term.to_lowercase())
+                    && !c.host.to_lowercase().contains(&self.search_term.to_lowercase())
+                {
+                    return false;
                 }
                 if !self.active_tags.is_empty() {
                     let has_tag = self.active_tags.iter().any(|t| c.tags.contains(t));
@@ -152,40 +151,41 @@ impl App {
             KeyCode::Esc => {
                 self.edit_form = None;
                 self.mode = AppMode::Normal;
-                return Action::Cancel;
+                Action::Cancel
             }
             KeyCode::Enter => {
                 // 如果当前是 auth_type 字段，切换认证方式；否则提交
                 if form.active_field == crate::ui::edit_form::Field::AuthType {
                     form.cycle_auth();
-                    return Action::None;
+                    Action::None
+                } else {
+                    // 提交表单
+                    Action::Submit
                 }
-                // 提交表单
-                return Action::Submit;
             }
             KeyCode::Tab => {
                 form.next_field();
-                return Action::None;
+                Action::None
             }
             KeyCode::BackTab => {
                 form.prev_field();
-                return Action::None;
+                Action::None
             }
             KeyCode::Char(' ') => {
                 if form.active_field == crate::ui::edit_form::Field::AuthType {
                     form.cycle_auth();
                 }
-                return Action::None;
+                Action::None
             }
             KeyCode::Backspace => {
                 form.handle_backspace();
-                return Action::None;
+                Action::None
             }
             KeyCode::Char(c) => {
                 form.handle_char(c);
-                return Action::None;
+                Action::None
             }
-            _ => return Action::None,
+            _ => Action::None,
         }
     }
 
@@ -322,7 +322,7 @@ impl App {
         // 保存配置文件
         if let Err(e) = save_config(&self.config) {
             if let Some(f) = &mut self.edit_form {
-                f.error_message = format!("保存失败: {}", e);
+                f.error_message = format!("保存失败: {e}");
             }
             return;
         }
@@ -371,7 +371,7 @@ impl App {
 
         // 恢复终端
         if let Err(e) = crate::ssh::connect::restore_terminal() {
-            self.status_message = Some(format!("恢复终端失败: {}", e));
+            self.status_message = Some(format!("恢复终端失败: {e}"));
             self.mode = AppMode::Normal;
             return;
         }
@@ -382,7 +382,7 @@ impl App {
         // 重新进入 TUI
         if let Err(e) = crate::ssh::connect::enter_tui_mode() {
             // 严重错误：终端无法恢复，直接退出
-            eprintln!("重新进入 TUI 失败: {}", e);
+            eprintln!("重新进入 TUI 失败: {e}");
             self.should_quit = true;
             return;
         }

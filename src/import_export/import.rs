@@ -19,7 +19,7 @@ pub struct ImportResult {
 /// 解析 ssh config 文件并转换为 rssh 连接
 pub fn import_ssh_config(path: &Path, existing_config: &AppConfig) -> Result<ImportResult, String> {
     let content = fs::read_to_string(path)
-        .map_err(|e| format!("读取文件失败: {}", e))?;
+        .map_err(|e| format!("读取文件失败: {e}"))?;
 
     let existing_names: HashSet<&str> = existing_config
         .connections
@@ -42,7 +42,7 @@ pub fn import_ssh_config(path: &Path, existing_config: &AppConfig) -> Result<Imp
 
         // 收集不支持的指令
         for directive in &host.unsupported {
-            let msg = format!("Host {}: 不支持指令 {}", host.name, directive);
+            let msg = format!("Host {}: 不支持指令 {directive}", host.name);
             if !unsupported_directives.contains(&msg) {
                 unsupported_directives.push(msg);
             }
@@ -66,7 +66,7 @@ pub fn import_ssh_config(path: &Path, existing_config: &AppConfig) -> Result<Imp
         if existing_names.contains(name.as_str()) || connections.iter().any(|c: &Connection| c.name == name) {
             let counter = name_counter.entry(name.clone()).or_insert(1);
             loop {
-                let new_name = format!("{}-{}", name, counter);
+                let new_name = format!("{name}-{counter}");
                 *counter += 1;
                 if !existing_names.contains(new_name.as_str())
                     && !connections.iter().any(|c| c.name == new_name)
@@ -169,9 +169,9 @@ fn parse_ssh_config(content: &str) -> Vec<SshHost> {
             "identityfile" => {
                 if let Some(ref mut h) = current {
                     // 展开 ~
-                    let expanded = if value.starts_with("~/") {
+                    let expanded = if let Some(stripped) = value.strip_prefix("~/") {
                         if let Some(home) = dirs::home_dir() {
-                            format!("{}/{}", home.display(), &value[2..])
+                            format!("{}/{}", home.display(), stripped)
                         } else {
                             value.to_string()
                         }

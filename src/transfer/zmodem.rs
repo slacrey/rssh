@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use std::path::Path;
 use std::process::{Command, Stdio, Child, ChildStdin, ChildStdout};
 use std::io;
@@ -18,6 +19,7 @@ pub enum ZmodemResult {
     BinaryNotFound,
 }
 
+#[allow(dead_code)]
 fn has_rz() -> bool {
     Command::new("which")
         .arg("rz")
@@ -28,6 +30,7 @@ fn has_rz() -> bool {
         .unwrap_or(false)
 }
 
+#[allow(dead_code)]
 fn has_sz() -> bool {
     Command::new("which")
         .arg("sz")
@@ -129,7 +132,7 @@ impl ZmodemTransfer {
                         ))
                     }
                 }
-                Err(e) => ZmodemResult::Failed(format!("Error waiting for child: {}", e)),
+                Err(e) => ZmodemResult::Failed(format!("Error waiting for child: {e}")),
             }
         } else {
             ZmodemResult::Failed("No child process to wait for".to_string())

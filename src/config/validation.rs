@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use crate::config::model::{AppConfig, AuthType, Connection};
 
 /// 验证错误
@@ -21,23 +22,22 @@ impl std::fmt::Display for ValidationError {
             ValidationError::HostRequired => write!(f, "主机名不能为空"),
             ValidationError::UserRequired => write!(f, "用户名不能为空"),
             ValidationError::NameRequired => write!(f, "连接名称不能为空"),
-            ValidationError::PortOutOfRange(p) => write!(f, "端口号 {} 超出范围（1-65535）", p),
-            ValidationError::DuplicateName(n) => write!(f, "连接名称 '{}' 已存在", n),
-            ValidationError::KeyPathNotFound(p) => write!(f, "密钥文件不存在: {}", p),
+            ValidationError::PortOutOfRange(p) => write!(f, "端口号 {p} 超出范围（1-65535）"),
+            ValidationError::DuplicateName(n) => write!(f, "连接名称 '{n}' 已存在"),
+            ValidationError::KeyPathNotFound(p) => write!(f, "密钥文件不存在: {p}"),
             ValidationError::KeyPathWorldReadable(p) => {
-                write!(f, "密钥文件权限过于开放（不能为 world-readable）: {}", p)
+                write!(f, "密钥文件权限过于开放（不能为 world-readable）: {p}")
             }
             ValidationError::ProxyJumpCycle(name) => {
-                write!(f, "跳板链存在循环引用，涉及: {}", name)
+                write!(f, "跳板链存在循环引用，涉及: {name}")
             }
             ValidationError::ProxyJumpNotFound(conn, jump) => {
-                write!(f, "连接 '{}' 的跳板机 '{}' 不存在", conn, jump)
+                write!(f, "连接 '{conn}' 的跳板机 '{jump}' 不存在")
             }
             ValidationError::ProxyJumpPasswordAuth(conn) => {
                 write!(
                     f,
-                    "连接 '{}' 被其他连接引用为跳板机，但使用密码认证。跳板机仅支持密钥/ssh-agent 认证",
-                    conn
+                    "连接 '{conn}' 被其他连接引用为跳板机，但使用密码认证。跳板机仅支持密钥/ssh-agent 认证",
                 )
             }
         }

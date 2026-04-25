@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use std::io::{self, Read, Write};
 
@@ -74,7 +75,7 @@ impl PtySession {
                 pixel_width: 0,
                 pixel_height: 0,
             })
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))
+            .map_err(io::Error::other)
     }
 
     /// Check if the ssh process is still running.
@@ -112,10 +113,10 @@ pub enum PtyError {
 impl std::fmt::Display for PtyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            PtyError::PtyOpen(e) => write!(f, "Failed to open PTY: {}", e),
-            PtyError::Spawn(e) => write!(f, "Failed to spawn SSH in PTY: {}", e),
-            PtyError::Reader(e) => write!(f, "Failed to create PTY reader: {}", e),
-            PtyError::Writer(e) => write!(f, "Failed to create PTY writer: {}", e),
+            PtyError::PtyOpen(e) => write!(f, "Failed to open PTY: {e}"),
+            PtyError::Spawn(e) => write!(f, "Failed to spawn SSH in PTY: {e}"),
+            PtyError::Reader(e) => write!(f, "Failed to create PTY reader: {e}"),
+            PtyError::Writer(e) => write!(f, "Failed to create PTY writer: {e}"),
         }
     }
 }

@@ -145,7 +145,7 @@ pub fn connect_ssh_pty(conn: &Connection, config: &AppConfig) -> ConnectResult {
     match crate::ssh::pty::PtySession::new(conn, config) {
         Ok(pty) => {
             // 终端已恢复到正常模式（在 connect_selected 中），设置 raw mode
-            if let Err(_) = crossterm::terminal::enable_raw_mode() {
+            if crossterm::terminal::enable_raw_mode().is_err() {
                 // 无法设置 raw mode，回退到 Stdio::inherit
                 return connect_ssh(conn, config);
             }
@@ -169,6 +169,7 @@ pub fn connect_ssh_pty(conn: &Connection, config: &AppConfig) -> ConnectResult {
 
 /// 创建 SSH_ASKPASS 临时脚本用于密码认证
 /// 返回 (脚本路径, 环境变量设置)
+#[allow(dead_code)]
 pub fn create_askpass_script(password: &str) -> io::Result<(std::path::PathBuf, Vec<(String, String)>)> {
     let temp_dir = std::env::temp_dir();
     let script_path = temp_dir.join(format!("rssh-askpass-{}", std::process::id()));
@@ -196,6 +197,7 @@ pub fn create_askpass_script(password: &str) -> io::Result<(std::path::PathBuf, 
 }
 
 /// 清理 SSH_ASKPASS 临时脚本
+#[allow(dead_code)]
 pub fn cleanup_askpass_script(path: &std::path::PathBuf) {
     let _ = std::fs::remove_file(path);
 }

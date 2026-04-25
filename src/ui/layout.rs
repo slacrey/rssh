@@ -1,8 +1,9 @@
+#![allow(dead_code)]
 use ratatui::{
-    layout::{Constraint, Layout, Rect},
+    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListState, Paragraph, Wrap},
+    widgets::{Block, List, ListState, Paragraph, Wrap},
     Frame,
 };
 
@@ -25,12 +26,11 @@ pub fn render_connection_list(
         .iter()
         .filter(|c| {
             // 搜索过滤
-            if !search_term.is_empty() {
-                if !c.name.to_lowercase().contains(&search_term.to_lowercase())
-                    && !c.host.to_lowercase().contains(&search_term.to_lowercase())
-                {
-                    return false;
-                }
+            if !search_term.is_empty()
+                && !c.name.to_lowercase().contains(&search_term.to_lowercase())
+                && !c.host.to_lowercase().contains(&search_term.to_lowercase())
+            {
+                return false;
             }
             // 标签过滤（OR 语义）
             if !active_tags.is_empty() {
@@ -67,7 +67,7 @@ pub fn render_connection_list(
     } else {
         let mut parts = vec![];
         if !search_term.is_empty() {
-            parts.push(format!("搜索: {}", search_term));
+            parts.push(format!("搜索: {search_term}"));
         }
         if !active_tags.is_empty() {
             parts.push(format!("标签: {}", active_tags.join("|")));
@@ -176,7 +176,7 @@ pub fn render_detail_panel(
                     .flat_map(|t| {
                         vec![
                             Span::styled(
-                                format!("[{}]", t),
+                                format!("[{t}]",),
                                 Style::default().fg(theme.tag_fg).bg(theme.tag_bg),
                             ),
                             Span::raw(" "),

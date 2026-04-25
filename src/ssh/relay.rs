@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -5,7 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::ssh::pty::PtySession;
-use crate::transfer::detector::{DetectionResult, ProtocolDetector, ProtocolKind, TrzszTransferKind};
+use crate::transfer::detector::{ProtocolDetector, ProtocolKind, TrzszTransferKind};
 use crate::transfer::progress::{self, TransferProgress};
 use crate::transfer::trzsz::{TrzszDirection, TrzszRelay, TrzszState};
 use crate::transfer::zmodem::{ZmodemDirection, ZmodemResult, ZmodemTransfer, ZMODEM_CANCEL};
@@ -56,7 +57,7 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
                 let new_size = crossterm::terminal::size().ok();
                 if new_size != last_size {
                     if let Some((cols, rows)) = new_size {
-                        if let Ok(mut pty) = resize_pty.lock() {
+                        if let Ok(pty) = resize_pty.lock() {
                             let _ = pty.resize(rows, cols);
                         }
                     }
@@ -75,7 +76,6 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
             let mut detector = ProtocolDetector::new();
             let mut stdout = io::stdout();
             let mut buf = [0u8; READ_BUF_SIZE];
-            let mut in_transfer = false;
 
             while output_running.load(Ordering::Relaxed) {
                 let mut pty_guard = match output_pty.lock() {
@@ -106,36 +106,16 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
 
                 let data = &buf[..n];
 
-                if in_transfer {
-                    // During transfer, forward data directly (transfer handler is managing)
-                    let _ = stdout.write_all(data);
-                    let _ = stdout.flush();
-                    continue;
-                }
-
                 // Scan for protocols before forwarding
                 if let Some(result) = detector.scan(data) {
-                    // Found a protocol header.
-                    // Forward data that came before the detected header.
-                    // The detector's `consumed` counts bytes from its internal buffer,
-                    // which may include bytes from previous reads.
-                    // Forward only the non-consumed portion of this read.
-                    let forward_len = n.saturating_sub(
-                        result.consumed.saturating_sub(n.min(result.consumed))
-                    );
-                    // Simple approach: forward nothing extra, the detector already
-                    // consumed the header bytes from its buffer.
-                    // Just forward data that doesn't overlap with what the detector consumed.
-
-                    // Switch to transfer mode
-                    in_transfer = true;
+                    // Found a protocol header. The detector consumed the header bytes
+                    // from its internal buffer. Switch to transfer mode.
 
                     match result.kind {
                         ProtocolKind::Zmodem => {
                             let _ = stdout.write_all(data);
                             let _ = stdout.flush();
                             handle_zmodem_transfer(&output_pty, &mut stdout);
-                            in_transfer = false;
                             detector.reset();
                         }
                         ProtocolKind::Trzsz(kind) => {
@@ -147,7 +127,6 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
                                 TrzszTransferKind::Drag => TrzszDirection::Receive,
                             };
                             handle_trzsz_transfer(&output_pty, &mut stdout, direction);
-                            in_transfer = false;
                             detector.reset();
                         }
                     }
@@ -222,7 +201,6 @@ fn handle_zmodem_transfer(
 
     match transfer.start(&working_dir) {
         Ok(()) => {
-            let mut progress = TransferProgress::new("rz/sz", "transferring...".to_string());
             let mut buf = [0u8; READ_BUF_SIZE];
             let mut pty_buf = [0u8; READ_BUF_SIZE];
 
@@ -284,7 +262,7 @@ fn handle_zmodem_transfer(
             }
         }
         Err(e) => {
-            let msg = format!("\r\n[rssh] ZMODEM transfer failed: {:?}\r\n", e);
+            let msg = format!("\r\n[rssh] ZMODEM transfer failed: {e:?}\r\n");
             let _ = stdout.write_all(msg.as_bytes());
             let _ = stdout.flush();
 
@@ -341,7 +319,7 @@ fn handle_trzsz_transfer(
                         let _ = progress::draw_progress(stdout, &progress);
                     }
                     Err(e) => {
-                        let msg = format!("\r\n[rssh] trzsz decode error: {}\r\n", e);
+                        let msg = format!("\r\n[rssh] trzsz decode error: {e}\r\n");
                         let _ = stdout.write_all(msg.as_bytes());
                         let _ = stdout.flush();
                         break;

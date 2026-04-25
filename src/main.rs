@@ -60,7 +60,7 @@ fn main() {
                     if !result.unsupported_directives.is_empty() {
                         println!("\n不支持的字段:");
                         for msg in &result.unsupported_directives {
-                            println!("  - {}", msg);
+                            println!("  - {msg}");
                         }
                     }
 
@@ -70,14 +70,14 @@ fn main() {
                     merged.connections.sort_by(|a, b| a.name.cmp(&b.name));
 
                     if let Err(e) = loader::save_config(&merged) {
-                        eprintln!("保存配置失败: {}", e);
+                        eprintln!("保存配置失败: {e}");
                         std::process::exit(1);
                     }
 
                     println!("\n{}", i18n::IMPORT_SUCCESS);
                 }
                 Err(e) => {
-                    eprintln!("导入失败: {}", e);
+                    eprintln!("导入失败: {e}");
                     std::process::exit(1);
                 }
             }
@@ -100,7 +100,7 @@ fn main() {
                     println!("{}: {}", i18n::EXPORT_PATH, output_path.display());
                 }
                 Err(e) => {
-                    eprintln!("导出失败: {}", e);
+                    eprintln!("导出失败: {e}");
                     std::process::exit(1);
                 }
             }
@@ -111,12 +111,12 @@ fn main() {
                 Ok(config) => {
                     let mut app = app::App::new(config);
                     if let Err(e) = app.run() {
-                        eprintln!("TUI 运行错误: {}", e);
+                        eprintln!("TUI 运行错误: {e}");
                         std::process::exit(1);
                     }
                 }
                 Err(e) => {
-                    eprintln!("加载配置失败: {}", e);
+                    eprintln!("加载配置失败: {e}");
                     std::process::exit(1);
                 }
             }

@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use crate::config::model::AppConfig;
 use std::fs;
 use std::io::Write;

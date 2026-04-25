@@ -31,6 +31,12 @@ pub struct AesStore {
     salt: Option<[u8; SALT_SIZE]>,
 }
 
+impl Default for AesStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AesStore {
     pub fn new() -> Self {
         let path = dirs::home_dir()
@@ -160,15 +166,15 @@ impl AesStore {
             )))?;
 
         let json = serde_json::to_vec(map)
-            .map_err(|e| AppError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
 
         let cipher = Aes256Gcm::new_from_slice(&key)
-            .map_err(|e| AppError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
 
         let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
         let ciphertext = cipher
             .encrypt(&nonce, json.as_ref())
-            .map_err(|e| AppError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
 
         let mut combined = Vec::with_capacity(SALT_SIZE + NONCE_SIZE + ciphertext.len());
         combined.extend_from_slice(&salt);
@@ -210,7 +216,7 @@ impl crate::cred::CredentialStore for AesStore {
             .cloned()
             .ok_or_else(|| AppError::Io(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
-                format!("凭据 '{}' 不存在", name),
+                format!("凭据 '{name}' 不存在"),
             )))
     }
 
@@ -220,7 +226,7 @@ impl crate::cred::CredentialStore for AesStore {
             .remove(name)
             .ok_or_else(|| AppError::Io(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
-                format!("凭据 '{}' 不存在", name),
+                format!("凭据 '{name}' 不存在"),
             )))?;
         self.write_map(&map)
     }
@@ -232,7 +238,7 @@ impl crate::cred::CredentialStore for AesStore {
             .remove(old_name)
             .ok_or_else(|| AppError::Io(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
-                format!("凭据 '{}' 不存在", old_name),
+                format!("凭据 '{old_name}' 不存在"),
             )))?;
         map.entries.insert(new_name.to_string(), password);
         self.write_map(&map)
@@ -256,6 +262,6 @@ pub fn derive_key(password: &[u8], salt: &[u8]) -> Result<[u8; KEY_SIZE], AppErr
     let mut key = [0u8; KEY_SIZE];
     argon2
         .hash_password_into(password, salt, &mut key)
-        .map_err(|e| AppError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+        .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
     Ok(key)
 }

@@ -6,6 +6,12 @@ const SERVICE_NAME: &str = "rssh";
 /// OS Keyring 凭据存储
 pub struct KeyringStore;
 
+impl Default for KeyringStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl KeyringStore {
     pub fn new() -> Self {
         KeyringStore
@@ -14,37 +20,34 @@ impl KeyringStore {
     /// 检查 keyring 是否可用
     pub fn is_available(&self) -> bool {
         // 尝试创建一个测试条目来验证 keyring 可用
-        match keyring::Entry::new(SERVICE_NAME, "__rssh_test__") {
-            Ok(_) => true,
-            Err(_) => false,
-        }
+        keyring::Entry::new(SERVICE_NAME, "__rssh_test__").is_ok()
     }
 }
 
 impl CredentialStore for KeyringStore {
     fn store(&self, name: &str, password: &str) -> Result<(), AppError> {
         let entry = keyring::Entry::new(SERVICE_NAME, name)
-            .map_err(|e| AppError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
         entry
             .set_password(password)
-            .map_err(|e| AppError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
         Ok(())
     }
 
     fn retrieve(&self, name: &str) -> Result<String, AppError> {
         let entry = keyring::Entry::new(SERVICE_NAME, name)
-            .map_err(|e| AppError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
         entry
             .get_password()
-            .map_err(|e| AppError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))
+            .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))
     }
 
     fn delete(&self, name: &str) -> Result<(), AppError> {
         let entry = keyring::Entry::new(SERVICE_NAME, name)
-            .map_err(|e| AppError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
         entry
             .delete_credential()
-            .map_err(|e| AppError::Io(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))
+            .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))
     }
 
     fn rename(&self, old_name: &str, new_name: &str) -> Result<(), AppError> {

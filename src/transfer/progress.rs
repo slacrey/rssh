@@ -72,7 +72,7 @@ impl TransferProgress {
             if remaining == 0 {
                 Some(0)
             } else {
-                Some((remaining + self.speed - 1) / self.speed)
+                Some(remaining.div_ceil(self.speed))
             }
         }
     }

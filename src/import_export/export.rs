@@ -19,12 +19,12 @@ pub fn export_ssh_config(config: &AppConfig, output_path: &Path) -> Result<(), S
     if let Some(parent) = output_path.parent() {
         if !parent.exists() {
             fs::create_dir_all(parent)
-                .map_err(|e| format!("创建目录失败: {}", e))?;
+                .map_err(|e| format!("创建目录失败: {e}"))?;
         }
     }
 
     atomic_write(output_path, content.as_bytes())
-        .map_err(|e| format!("写入文件失败: {}", e))?;
+        .map_err(|e| format!("写入文件失败: {e}"))?;
 
     Ok(())
 }
@@ -49,7 +49,7 @@ fn format_host_block(conn: &Connection) -> String {
         }
         AuthType::Key | AuthType::EncryptedKey => {
             if let Some(ref key_path) = conn.key_path {
-                block.push_str(&format!("    IdentityFile {}\n", key_path));
+                block.push_str(&format!("    IdentityFile {key_path}\n"));
             }
         }
         AuthType::SshAgent => {
@@ -59,7 +59,7 @@ fn format_host_block(conn: &Connection) -> String {
 
     // ProxyJump
     if let Some(ref jump) = conn.proxy_jump {
-        block.push_str(&format!("    ProxyJump {}\n", jump));
+        block.push_str(&format!("    ProxyJump {jump}\n"));
     }
 
     // 标签

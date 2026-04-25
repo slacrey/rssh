@@ -1,19 +1,15 @@
+#![allow(dead_code)]
 use serde::{Deserialize, Serialize};
 
 /// 认证方式
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AuthType {
     Password,
+    #[default]
     Key,
     EncryptedKey,
     SshAgent,
-}
-
-impl Default for AuthType {
-    fn default() -> Self {
-        AuthType::Key
-    }
 }
 
 /// SSH 连接配置
@@ -66,21 +62,12 @@ impl Default for Settings {
 }
 
 /// 完整应用配置
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     #[serde(default)]
     pub settings: Settings,
     #[serde(default)]
     pub connections: Vec<Connection>,
-}
-
-impl Default for AppConfig {
-    fn default() -> Self {
-        AppConfig {
-            settings: Settings::default(),
-            connections: Vec::new(),
-        }
-    }
 }
 
 impl AppConfig {

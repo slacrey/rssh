@@ -1,5 +1,4 @@
-use ratatui::layout::Rect;
-
+#![allow(dead_code)]
 /// 组件行为结果
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {

@@ -63,6 +63,12 @@ pub struct EditForm {
     pub error_message: String,
 }
 
+impl Default for EditForm {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl EditForm {
     /// 新建连接的表单
     pub fn new() -> Self {
@@ -226,7 +232,7 @@ impl EditForm {
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(theme.border_focus))
-            .title(format!(" {} ", title))
+            .title(format!(" {title} "))
             .style(Style::default().bg(theme.bg));
 
         let inner = outer_block.inner(form_area);
@@ -292,7 +298,7 @@ impl EditForm {
 
             let line = Line::from(vec![
                 Span::styled(cursor.to_string(), label_style),
-                Span::styled(format!("{:>8}: ", label), label_style),
+                Span::styled(format!("{label:>8}: "), label_style),
                 Span::styled(value.to_string(), value_style),
             ]);
             let paragraph = Paragraph::new(line);
@@ -346,7 +352,7 @@ impl DeleteDialog {
         ]).split(inner);
 
         let msg = Paragraph::new(Span::styled(
-            format!("{}: {}?", i18n::FORM_DELETE_CONFIRM, conn_name),
+            format!("{}: {conn_name}?", i18n::FORM_DELETE_CONFIRM),
             Style::default().fg(theme.warning),
         ));
         frame.render_widget(msg, vertical[0]);
