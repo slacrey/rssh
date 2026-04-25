@@ -101,6 +101,35 @@ impl PtySession {
     }
 }
 
+/// Split halves of a PTY session for concurrent access.
+/// Each half can be wrapped in its own Arc<Mutex<>> so that
+/// read and write operations don't block each other.
+pub struct PtyHalves {
+    /// The PTY reader (for reading output from the remote side).
+    pub reader: Box<dyn Read + Send>,
+    /// The PTY writer (for sending input to the remote side).
+    pub writer: Box<dyn Write + Send>,
+    /// The PTY master (for resize operations).
+    pub master: Box<dyn MasterPty + Send>,
+    /// The ssh child process.
+    pub child: Box<dyn portable_pty::Child + Send>,
+}
+
+impl PtySession {
+    /// Consume the session and split it into separate halves.
+    /// This allows reader and writer to be wrapped in independent mutexes,
+    /// preventing deadlocks when one thread blocks on read while another
+    /// needs to write.
+    pub fn split(self) -> PtyHalves {
+        PtyHalves {
+            reader: self.reader,
+            writer: self.writer,
+            master: self.master,
+            child: self.child,
+        }
+    }
+}
+
 /// Errors that can occur during PTY session creation.
 #[derive(Debug)]
 pub enum PtyError {

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use crate::ssh::pty::PtySession;
+use crate::ssh::pty::{PtyHalves, PtySession};
 use crate::transfer::detector::{ProtocolDetector, ProtocolKind, TrzszTransferKind};
 use crate::transfer::progress::{self, TransferProgress};
 use crate::transfer::trzsz::{TrzszDirection, TrzszRelay, TrzszState};
@@ -42,12 +42,25 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
         let _ = pty.resize(rows, cols);
     }
 
-    // Wrap PTY in Arc<Mutex> so both threads can access it
-    let pty = Arc::new(Mutex::new(pty));
+    // Split PTY into separate reader/writer halves so they can be
+    // wrapped in independent mutexes. This prevents the deadlock that
+    // occurs when the output thread holds a lock during a blocking read
+    // and the input thread needs to write.
+    let PtyHalves {
+        reader,
+        writer,
+        master,
+        child,
+    } = pty.split();
+
+    let reader = Arc::new(Mutex::new(reader));
+    let writer = Arc::new(Mutex::new(writer));
+    let master = Arc::new(Mutex::new(master));
+    let child = Arc::new(Mutex::new(child));
 
     // Resize watcher thread: monitors terminal size changes
     let resize_running = Arc::clone(&running);
-    let resize_pty = Arc::clone(&pty);
+    let resize_master = Arc::clone(&master);
     let resize_handle = thread::Builder::new()
         .name("rssh-resize".to_string())
         .spawn(move || {
@@ -57,8 +70,13 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
                 let new_size = crossterm::terminal::size().ok();
                 if new_size != last_size {
                     if let Some((cols, rows)) = new_size {
-                        if let Ok(pty) = resize_pty.lock() {
-                            let _ = pty.resize(rows, cols);
+                        if let Ok(master) = resize_master.lock() {
+                            let _ = master.resize(portable_pty::PtySize {
+                                rows,
+                                cols,
+                                pixel_width: 0,
+                                pixel_height: 0,
+                            });
                         }
                     }
                     last_size = new_size;
@@ -67,9 +85,10 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
         })
         .expect("Failed to spawn resize thread");
 
-    // Output thread: PTY master -> protocol scanner -> terminal stdout
+    // Output thread: PTY reader -> protocol scanner -> terminal stdout
     let output_running = Arc::clone(&running);
-    let output_pty = Arc::clone(&pty);
+    let output_reader = Arc::clone(&reader);
+    let output_writer = Arc::clone(&writer);
     let output_handle = thread::Builder::new()
         .name("rssh-output".to_string())
         .spawn(move || {
@@ -78,44 +97,42 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
             let mut buf = [0u8; READ_BUF_SIZE];
 
             while output_running.load(Ordering::Relaxed) {
-                let mut pty_guard = match output_pty.lock() {
-                    Ok(g) => g,
-                    Err(_) => break,
+                let n = {
+                    let mut reader_guard = match output_reader.lock() {
+                        Ok(g) => g,
+                        Err(_) => break,
+                    };
+                    match reader_guard.read(&mut buf) {
+                        Ok(0) => {
+                            // EOF - SSH session ended
+                            drop(reader_guard);
+                            output_running.store(false, Ordering::Relaxed);
+                            break;
+                        }
+                        Ok(n) => n,
+                        Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
+                            drop(reader_guard);
+                            thread::sleep(Duration::from_millis(10));
+                            continue;
+                        }
+                        Err(_) => {
+                            drop(reader_guard);
+                            output_running.store(false, Ordering::Relaxed);
+                            break;
+                        }
+                    }
                 };
-
-                let n = match pty_guard.read(&mut buf) {
-                    Ok(0) => {
-                        // EOF - SSH session ended
-                        drop(pty_guard);
-                        output_running.store(false, Ordering::Relaxed);
-                        break;
-                    }
-                    Ok(n) => n,
-                    Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {
-                        drop(pty_guard);
-                        thread::sleep(Duration::from_millis(10));
-                        continue;
-                    }
-                    Err(_) => {
-                        drop(pty_guard);
-                        output_running.store(false, Ordering::Relaxed);
-                        break;
-                    }
-                };
-                drop(pty_guard);
 
                 let data = &buf[..n];
 
                 // Scan for protocols before forwarding
                 if let Some(result) = detector.scan(data) {
-                    // Found a protocol header. The detector consumed the header bytes
-                    // from its internal buffer. Switch to transfer mode.
-
+                    // Found a protocol header. Switch to transfer mode.
                     match result.kind {
                         ProtocolKind::Zmodem => {
                             let _ = stdout.write_all(data);
                             let _ = stdout.flush();
-                            handle_zmodem_transfer(&output_pty, &mut stdout);
+                            handle_zmodem_transfer(&output_reader, &output_writer, &mut stdout);
                             detector.reset();
                         }
                         ProtocolKind::Trzsz(kind) => {
@@ -126,7 +143,7 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
                                 TrzszTransferKind::Send => TrzszDirection::Send,
                                 TrzszTransferKind::Drag => TrzszDirection::Receive,
                             };
-                            handle_trzsz_transfer(&output_pty, &mut stdout, direction);
+                            handle_trzsz_transfer(&output_reader, &output_writer, &mut stdout, direction);
                             detector.reset();
                         }
                     }
@@ -142,9 +159,9 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
         })
         .expect("Failed to spawn output thread");
 
-    // Input thread: terminal stdin -> PTY master
+    // Input thread: terminal stdin -> PTY writer
     let input_running = Arc::clone(&running);
-    let input_pty = Arc::clone(&pty);
+    let input_writer = Arc::clone(&writer);
     let input_handle = thread::Builder::new()
         .name("rssh-input".to_string())
         .spawn(move || {
@@ -157,8 +174,8 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
                     Ok(0) => break,
                     Ok(n) => {
                         let data = &buf[..n];
-                        if let Ok(mut pty) = input_pty.lock() {
-                            let _ = pty.write(data);
+                        if let Ok(mut writer_guard) = input_writer.lock() {
+                            let _ = writer_guard.write_all(data);
                         }
                     }
                     Err(_) => break,
@@ -170,10 +187,17 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
     // Wait for the session to end
     while running.load(Ordering::Relaxed) {
         // Check if PTY process is still alive
-        if let Ok(mut pty) = pty.lock() {
-            if !pty.is_alive() {
-                running.store(false, Ordering::Relaxed);
-                break;
+        if let Ok(mut child_guard) = child.lock() {
+            match child_guard.try_wait() {
+                Ok(Some(_)) => {
+                    running.store(false, Ordering::Relaxed);
+                    break;
+                }
+                Ok(None) => {} // Still running
+                Err(_) => {
+                    running.store(false, Ordering::Relaxed);
+                    break;
+                }
             }
         }
         thread::sleep(Duration::from_millis(100));
@@ -190,7 +214,8 @@ pub fn run_relay(pty: PtySession) -> RelayResult {
 /// Handle a ZMODEM transfer session.
 /// Spawns local `rz` or `sz` and relays data between it and the PTY.
 fn handle_zmodem_transfer(
-    pty: &Arc<Mutex<PtySession>>,
+    reader: &Arc<Mutex<Box<dyn Read + Send>>>,
+    writer: &Arc<Mutex<Box<dyn Write + Send>>>,
     stdout: &mut io::Stdout,
 ) {
     let working_dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
@@ -211,8 +236,8 @@ fn handle_zmodem_transfer(
                 match transfer.read_from_binary(&mut buf) {
                     Some(Ok(0)) => {}
                     Some(Ok(n)) => {
-                        if let Ok(mut pty_guard) = pty.lock() {
-                            let _ = pty_guard.write(&buf[..n]);
+                        if let Ok(mut writer_guard) = writer.lock() {
+                            let _ = writer_guard.write_all(&buf[..n]);
                         }
                         activity = true;
                     }
@@ -222,8 +247,8 @@ fn handle_zmodem_transfer(
                 // Read from PTY -> write to local rz/sz stdin
                 {
                     let read_result = {
-                        match pty.lock() {
-                            Ok(mut pty_guard) => pty_guard.read(&mut pty_buf),
+                        match reader.lock() {
+                            Ok(mut reader_guard) => reader_guard.read(&mut pty_buf),
                             Err(_) => break,
                         }
                     };
@@ -257,8 +282,8 @@ fn handle_zmodem_transfer(
             let _ = stdout.flush();
 
             // Send ZMODEM cancel to remote
-            if let Ok(mut pty_guard) = pty.lock() {
-                let _ = pty_guard.write(&ZMODEM_CANCEL);
+            if let Ok(mut writer_guard) = writer.lock() {
+                let _ = writer_guard.write_all(&ZMODEM_CANCEL);
             }
         }
         Err(e) => {
@@ -267,8 +292,8 @@ fn handle_zmodem_transfer(
             let _ = stdout.flush();
 
             // Send ZMODEM cancel to remote
-            if let Ok(mut pty_guard) = pty.lock() {
-                let _ = pty_guard.write(&ZMODEM_CANCEL);
+            if let Ok(mut writer_guard) = writer.lock() {
+                let _ = writer_guard.write_all(&ZMODEM_CANCEL);
             }
         }
     }
@@ -277,7 +302,8 @@ fn handle_zmodem_transfer(
 /// Handle a trzsz transfer session.
 /// Performs handshake and relays data with escape encoding.
 fn handle_trzsz_transfer(
-    pty: &Arc<Mutex<PtySession>>,
+    reader: &Arc<Mutex<Box<dyn Read + Send>>>,
+    writer: &Arc<Mutex<Box<dyn Write + Send>>>,
     stdout: &mut io::Stdout,
     direction: TrzszDirection,
 ) {
@@ -285,8 +311,8 @@ fn handle_trzsz_transfer(
 
     // Send CLIENT HELLO handshake
     let hello = relay.start_handshake();
-    if let Ok(mut pty_guard) = pty.lock() {
-        let _ = pty_guard.write(&hello);
+    if let Ok(mut writer_guard) = writer.lock() {
+        let _ = writer_guard.write_all(&hello);
     }
 
     let mut buf = [0u8; READ_BUF_SIZE];
@@ -296,8 +322,8 @@ fn handle_trzsz_transfer(
     // Read and process data until transfer completes
     loop {
         let read_result = {
-            match pty.lock() {
-                Ok(mut pty_guard) => pty_guard.read(&mut buf),
+            match reader.lock() {
+                Ok(mut reader_guard) => reader_guard.read(&mut buf),
                 Err(_) => break,
             }
         };
