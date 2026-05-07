@@ -1,5 +1,6 @@
 mod app;
 mod config;
+mod cred;
 mod i18n;
 mod import_export;
 mod ssh;

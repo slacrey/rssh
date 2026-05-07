@@ -18,17 +18,19 @@ pub enum Field {
     Port,
     User,
     AuthType,
+    Password,
     KeyPath,
     Tags,
     ProxyJump,
 }
 
-const ALL_FIELDS: [Field; 8] = [
+const ALL_FIELDS: [Field; 9] = [
     Field::Name,
     Field::Host,
     Field::Port,
     Field::User,
     Field::AuthType,
+    Field::Password,
     Field::KeyPath,
     Field::Tags,
     Field::ProxyJump,
@@ -57,6 +59,7 @@ pub struct EditForm {
     pub port: String,
     pub user: String,
     pub auth_type: AuthType,
+    pub password: String,
     pub key_path: String,
     pub tags: String,
     pub proxy_jump: String,
@@ -80,6 +83,7 @@ impl EditForm {
             port: "22".to_string(),
             user: String::new(),
             auth_type: AuthType::Key,
+            password: String::new(),
             key_path: String::new(),
             tags: String::new(),
             proxy_jump: String::new(),
@@ -97,6 +101,7 @@ impl EditForm {
             port: conn.port.to_string(),
             user: conn.user.clone(),
             auth_type: conn.auth_type.clone(),
+            password: String::new(), // loaded separately from credential store
             key_path: conn.key_path.clone().unwrap_or_default(),
             tags: conn.tags.join(","),
             proxy_jump: conn.proxy_jump.clone().unwrap_or_default(),
@@ -104,10 +109,11 @@ impl EditForm {
         }
     }
 
-    /// 当前字段是否可见（key_path 仅在 Key/EncryptedKey 时显示）
+    /// 当前字段是否可见（key_path 仅在 Key/EncryptedKey 时显示，password 仅在 Password 时显示）
     fn is_field_visible(&self, field: Field) -> bool {
         match field {
             Field::KeyPath => matches!(self.auth_type, AuthType::Key | AuthType::EncryptedKey),
+            Field::Password => matches!(self.auth_type, AuthType::Password),
             _ => true,
         }
     }
@@ -149,6 +155,7 @@ impl EditForm {
                 }
             }
             Field::User => self.user.push(c),
+            Field::Password => self.password.push(c),
             Field::KeyPath => self.key_path.push(c),
             Field::Tags => self.tags.push(c),
             Field::ProxyJump => self.proxy_jump.push(c),
@@ -163,6 +170,7 @@ impl EditForm {
             Field::Host => { self.host.pop(); }
             Field::Port => { self.port.pop(); }
             Field::User => { self.user.pop(); }
+            Field::Password => { self.password.pop(); }
             Field::KeyPath => { self.key_path.pop(); }
             Field::Tags => { self.tags.pop(); }
             Field::ProxyJump => { self.proxy_jump.pop(); }
@@ -180,7 +188,7 @@ impl EditForm {
         };
     }
 
-    /// 将表单数据转换为 Connection
+    /// 将表单数据转换为 Connection（不包含密码，密码需单独存储到凭据存储）
     pub fn to_connection(&self) -> Option<Connection> {
         let port: u16 = self.port.parse().ok()?;
         let tags: Vec<String> = if self.tags.is_empty() {
@@ -217,7 +225,7 @@ impl EditForm {
 
         // 计算表单大小（居中 overlay）
         let form_width = 60.min(area.width);
-        let form_height = 18.min(area.height);
+        let form_height = 19.min(area.height);
         let x = (area.width.saturating_sub(form_width)) / 2;
         let y = (area.height.saturating_sub(form_height)) / 2;
         let form_area = Rect::new(x, y, form_width, form_height);
@@ -265,11 +273,11 @@ impl EditForm {
             }
             let is_active = *field == self.active_field;
 
-            let (label, value) = match field {
-                Field::Name => (i18n::FORM_NAME, self.name.as_str()),
-                Field::Host => (i18n::FORM_HOST, self.host.as_str()),
-                Field::Port => (i18n::FORM_PORT, self.port.as_str()),
-                Field::User => (i18n::FORM_USER, self.user.as_str()),
+            let (label, value): (&str, String) = match field {
+                Field::Name => (i18n::FORM_NAME, self.name.clone()),
+                Field::Host => (i18n::FORM_HOST, self.host.clone()),
+                Field::Port => (i18n::FORM_PORT, self.port.clone()),
+                Field::User => (i18n::FORM_USER, self.user.clone()),
                 Field::AuthType => {
                     let auth_label = match self.auth_type {
                         AuthType::Password => i18n::AUTH_PASSWORD,
@@ -277,11 +285,19 @@ impl EditForm {
                         AuthType::EncryptedKey => i18n::AUTH_ENCRYPTED_KEY,
                         AuthType::SshAgent => i18n::AUTH_SSH_AGENT,
                     };
-                    (i18n::FORM_AUTH_TYPE, auth_label)
+                    (i18n::FORM_AUTH_TYPE, auth_label.to_string())
                 }
-                Field::KeyPath => (i18n::FORM_KEY_PATH, self.key_path.as_str()),
-                Field::Tags => (i18n::FORM_TAGS, self.tags.as_str()),
-                Field::ProxyJump => (i18n::FORM_PROXY_JUMP, self.proxy_jump.as_str()),
+                Field::Password => {
+                    let masked = if self.password.is_empty() && !self.is_new {
+                        "（已保存，留空保留原密码）".to_string()
+                    } else {
+                        "*".repeat(self.password.len())
+                    };
+                    (i18n::FORM_PASSWORD, masked)
+                }
+                Field::KeyPath => (i18n::FORM_KEY_PATH, self.key_path.clone()),
+                Field::Tags => (i18n::FORM_TAGS, self.tags.clone()),
+                Field::ProxyJump => (i18n::FORM_PROXY_JUMP, self.proxy_jump.clone()),
             };
 
             let cursor = if is_active { "▸ " } else { "  " };
@@ -299,7 +315,7 @@ impl EditForm {
             let line = Line::from(vec![
                 Span::styled(cursor.to_string(), label_style),
                 Span::styled(format!("{label:>8}: "), label_style),
-                Span::styled(value.to_string(), value_style),
+                Span::styled(value, value_style),
             ]);
             let paragraph = Paragraph::new(line);
             if i < field_layout.len() {

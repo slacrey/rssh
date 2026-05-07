@@ -28,6 +28,7 @@ pub const FORM_HOST: &str = "主机";
 pub const FORM_PORT: &str = "端口";
 pub const FORM_USER: &str = "用户名";
 pub const FORM_AUTH_TYPE: &str = "认证方式";
+pub const FORM_PASSWORD: &str = "密码";
 pub const FORM_KEY_PATH: &str = "密钥路径";
 pub const FORM_TAGS: &str = "标签（逗号分隔）";
 pub const FORM_PROXY_JUMP: &str = "跳板机";
@@ -57,6 +58,20 @@ pub const STATUS_SAVING: &str = "保存中...";
 pub const STATUS_CONNECTING: &str = "正在连接...";
 pub const STATUS_CONNECTED: &str = "已连接";
 pub const STATUS_DISCONNECTED: &str = "连接已断开";
+
+// SCP 传输对话框
+pub const SCP_TITLE: &str = "=== SCP 文件传输 ===";
+pub const SCP_HINT: &str = "Ctrl+S 触发 | 当前连接信息已自动填入";
+pub const SCP_DIRECTION: &str = "方向 (u=上传, d=下载)";
+pub const SCP_LOCAL_PATH: &str = "本地路径";
+pub const SCP_REMOTE_PATH: &str = "远程路径";
+pub const SCP_CONNECTING: &str = "正在传输...";
+pub const SCP_DONE: &str = "传输完成，按 Enter 返回 SSH 会话";
+pub const SCP_FAILED: &str = "传输失败，按 Enter 返回 SSH 会话";
+pub const SCP_CANCELLED: &str = "已取消";
+pub const SCP_PROMPT_DIR: &str = "方向 [u/d, 默认 u]: ";
+pub const SCP_PROMPT_LOCAL: &str = "本地路径: ";
+pub const SCP_PROMPT_REMOTE: &str = "远程路径: ";
 
 // 导入导出
 pub const IMPORT_TITLE: &str = "导入 SSH 配置";

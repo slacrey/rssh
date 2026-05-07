@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn test_percent() {
-        let mut progress = TransferProgress::new("rz/sz", "test.txt".to_string());
+        let mut progress = TransferProgress::new("trz/tsz", "test.txt".to_string());
         progress.total = 0;
         assert_eq!(progress.percent(), None);
         progress.total = 100;
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn test_eta() {
-        let mut progress = TransferProgress::new("rz/sz", "test.txt".to_string());
+        let mut progress = TransferProgress::new("trz/tsz", "test.txt".to_string());
         progress.total = 0;
         progress.speed = 100;
         assert_eq!(progress.eta_seconds(), None);
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn test_format_speed() {
-        let mut progress = TransferProgress::new("rz/sz", "test.txt".to_string());
+        let mut progress = TransferProgress::new("trz/tsz", "test.txt".to_string());
         progress.speed = 0;
         assert_eq!(progress.format_speed(), "---");
         progress.speed = 1024 * 1024;
@@ -187,14 +187,14 @@ mod tests {
     #[test]
     fn test_render_line() {
         let progress = TransferProgress {
-            protocol: "rz/sz",
+            protocol: "trz/tsz",
             filename: "test.txt".to_string(),
             transferred: 45,
             total: 100,
             speed: 10,
         };
         let line = progress.render_line(80);
-        assert!(line.contains("[rz/sz]"));
+        assert!(line.contains("[trz/tsz]"));
         assert!(line.contains("test.txt"));
         assert!(line.contains("45%"));
     }

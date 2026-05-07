@@ -3,8 +3,6 @@ use std::collections::VecDeque;
 /// Kind of file transfer protocol detected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProtocolKind {
-    /// ZMODEM protocol.
-    Zmodem,
     /// trzsz protocol.
     Trzsz(TrzszTransferKind),
 }
@@ -51,38 +49,20 @@ impl ProtocolDetector {
         // Add new data to buffer
         self.buffer.extend(input);
 
-        // Try to detect any protocol
-        let result = self.detect_any();
+        // Try to detect trzsz
+        let result = self.detect_trzsz();
 
-        if result.is_some() {
-            return result;
+        if result.is_none() {
+            // Trim buffer to discard bytes that can't be part of any header
+            self.trim_buffer();
         }
 
-        // Trim buffer to discard bytes that can't be part of any header
-        self.trim_buffer();
-
-        None
-    }
-
-    /// Try to detect any supported protocol header in the buffer.
-    fn detect_any(&mut self) -> Option<DetectionResult> {
-        // Try trzsz detection first
-        if let Some(result) = self.detect_trzsz() {
-            return Some(result);
-        }
-
-        // Try ZMODEM detection
-        if let Some(result) = self.detect_zmodem() {
-            return Some(result);
-        }
-
-        None
+        result
     }
 
     /// Detect trzsz protocol headers.
     fn detect_trzsz(&mut self) -> Option<DetectionResult> {
-        let buffer = &mut self.buffer;
-        let buffer_slice = buffer.make_contiguous();
+        let buffer_slice = self.buffer.make_contiguous();
 
         let prefixes: &[(&[u8], TrzszTransferKind)] = &[
             (b"::TRZSZ:TRANSFER:S:", TrzszTransferKind::Send),
@@ -106,72 +86,12 @@ impl ProtocolDetector {
         None
     }
 
-    /// Detect ZMODEM protocol headers.
-    fn detect_zmodem(&mut self) -> Option<DetectionResult> {
-        let buffer = &mut self.buffer;
-        let buffer_slice = buffer.make_contiguous();
-
-        // Look for ZPAD ZPAD ZDLE ZHEX
-        // ZPAD = 0x2a (**), ZDLE = 0x18, ZHEX = 0x42 (B)
-        if buffer_slice.len() < 5 {
-            return None;
-        }
-
-        let mut i = 0;
-        while i <= buffer_slice.len() - 5 {
-            // Look for start of ZMODEM header: **\x18B0
-            if buffer_slice[i] == b'*'
-                && buffer_slice[i + 1] == b'*'
-                && buffer_slice[i + 2] == 0x18
-                && buffer_slice[i + 3] == b'B'
-                && buffer_slice[i + 4] == b'0'
-            {
-                // Found possible start
-                i += 5;
-
-                // Now look for (0|1) followed by hex digits
-                if i >= buffer_slice.len() {
-                    return None; // Need more data
-                }
-
-                if buffer_slice[i] != b'0' && buffer_slice[i] != b'1' {
-                    i += 1;
-                    continue;
-                }
-
-                // Collect all hex digits after (0|1)
-                let mut j = i + 1;
-                while j < buffer_slice.len()
-                    && (buffer_slice[j].is_ascii_hexdigit() || buffer_slice[j] == b',')
-                {
-                    j += 1;
-                }
-
-                // We have at least one hex digit after (0|1)
-                if j > i + 1 {
-                    let consumed = j;
-                    self.buffer.drain(0..consumed);
-                    return Some(DetectionResult {
-                        kind: ProtocolKind::Zmodem,
-                        consumed,
-                    });
-                }
-            }
-            i += 1;
-        }
-
-        None
-    }
-
     /// Trim the buffer to discard bytes that can't be part of any protocol header.
     fn trim_buffer(&mut self) {
-        // The minimum possible header length is 5 bytes for ZMODEM and more for trzsz.
-        // Let's keep a reasonable number of bytes that could contain a partial match.
-        const MAX_HEADER_LENGTH: usize = 30; // Should cover all possible header prefixes
+        const MAX_HEADER_LENGTH: usize = 30;
 
         if self.buffer.len() > MAX_HEADER_LENGTH {
-            let to_keep = MAX_HEADER_LENGTH;
-            let to_remove = self.buffer.len() - to_keep;
+            let to_remove = self.buffer.len() - MAX_HEADER_LENGTH;
             self.buffer.drain(0..to_remove);
         }
     }
@@ -180,32 +100,6 @@ impl ProtocolDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_detect_zmodem_full_header() {
-        let mut detector = ProtocolDetector::new();
-        let data = b"**\x18B01abc123,xyz";
-        let result = detector.scan(data);
-        assert!(result.is_some());
-        let result = result.unwrap();
-        assert_eq!(result.kind, ProtocolKind::Zmodem);
-        // Check that we consumed at least the prefix
-        assert!(result.consumed >= b"**\x18B01".len());
-    }
-
-    #[test]
-    fn test_detect_zmodem_split_reads() {
-        let mut detector = ProtocolDetector::new();
-        assert_eq!(detector.scan(b"**"), None);
-        assert_eq!(detector.scan(b"\x18"), None);
-        assert_eq!(detector.scan(b"B01"), None);
-        let result = detector.scan(b"abc,");
-        assert!(result.is_some());
-        let result = result.unwrap();
-        assert_eq!(result.kind, ProtocolKind::Zmodem);
-        // Check that we consumed at least the prefix
-        assert!(result.consumed >= b"**\x18B01abc,".len()); // Let's count: "**\x18B01abc," is 10 bytes
-    }
 
     #[test]
     fn test_detect_trzsz_send() {
@@ -251,7 +145,6 @@ mod tests {
         let mut detector = ProtocolDetector::new();
         let data = b"hello world ** this is not a header";
         assert_eq!(detector.scan(data), None);
-        // Should have trimmed buffer to last MAX_HEADER_LENGTH bytes
         assert!(detector.buffer.len() <= 30);
     }
 

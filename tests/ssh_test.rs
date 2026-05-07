@@ -1,5 +1,5 @@
 use rssh::config::model::{AppConfig, AuthType, Connection};
-use rssh::ssh::connect;
+use rssh::ssh::connect::{self, ScpDirection};
 
 fn make_test_config() -> AppConfig {
     let mut config = AppConfig::default();
@@ -98,4 +98,41 @@ fn test_ssh_error_classification() {
     // Unknown
     let err = SshError::from_exit_code_and_stderr(1, "some unknown error");
     assert!(matches!(err, SshError::Unknown(1)));
+}
+
+#[test]
+fn test_build_scp_args_upload() {
+    let config = make_test_config();
+    let conn = config.find_connection("with-key").unwrap();
+    let args = connect::build_scp_args(conn, &config, ScpDirection::Upload, "./local.txt", "/tmp/remote.txt");
+
+    // Should have -P for port, -i for key, local path, then user@host:remote
+    assert!(args.contains(&"-P".to_string()));
+    assert!(args.contains(&"2222".to_string()));
+    assert!(args.contains(&"-i".to_string()));
+    assert!(args.contains(&"./local.txt".to_string()));
+    assert!(args.iter().any(|a| a == "admin@10.0.0.1:/tmp/remote.txt"));
+}
+
+#[test]
+fn test_build_scp_args_download() {
+    let config = make_test_config();
+    let conn = config.find_connection("simple").unwrap();
+    let args = connect::build_scp_args(conn, &config, ScpDirection::Download, "./downloads", "/var/log/app.log");
+
+    // For simple connection: no -P (port 22), no -i, remote path first, then local
+    assert!(!args.contains(&"-P".to_string()));
+    assert!(!args.contains(&"-i".to_string()));
+    assert!(args.iter().any(|a| a == "root@192.168.1.10:/var/log/app.log"));
+    assert!(args.contains(&"./downloads".to_string()));
+}
+
+#[test]
+fn test_build_scp_args_with_proxy_jump() {
+    let config = make_test_config();
+    let conn = config.find_connection("via-jump").unwrap();
+    let args = connect::build_scp_args(conn, &config, ScpDirection::Upload, "file.txt", "~/");
+
+    assert!(args.contains(&"-J".to_string()));
+    assert!(args.iter().any(|a| a.contains("root@192.168.1.10:22")));
 }

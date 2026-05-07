@@ -82,11 +82,28 @@ build_for_target() {
         }
     fi
 
-    # 选择编译命令
-    local build_cmd="cargo build --release --target ${target}"
-    if command -v cross &>/dev/null; then
+    # 选择编译命令（按目标平台优先级选择工具）
+    local build_cmd
+    if [[ "$target" == *windows-msvc ]]; then
+        # Windows MSVC 目标：使用 cargo-xwin（自动下载 MSVC CRT + lld 链接）
+        if ! command -v cargo-xwin &>/dev/null; then
+            err "Windows 交叉编译需要 cargo-xwin"
+            err "安装: cargo install cargo-xwin"
+            return 1
+        fi
+        info "检测到 cargo-xwin，使用 xwin 交叉编译 Windows 目标"
+        build_cmd="cargo xwin build --release --target ${target}"
+    elif [[ "$target" == *linux-gnu* ]] && command -v cargo-zigbuild &>/dev/null; then
+        # Linux GNU 目标：使用 cargo-zigbuild（不需要 Docker，zig 做链接器）
+        info "检测到 cargo-zigbuild，使用 zigbuild 交叉编译 Linux 目标"
+        build_cmd="cargo zigbuild --release --target ${target}"
+    elif [[ "$target" == *linux-gnu* ]] && command -v cross &>/dev/null; then
+        # Linux GNU 目标备选：使用 cross（需要 Docker）
         info "检测到 cross，使用交叉编译"
         build_cmd="cross build --release --target ${target}"
+    else
+        # 默认：本机编译（macOS 等同架构目标）
+        build_cmd="cargo build --release --target ${target}"
     fi
 
     if $build_cmd; then

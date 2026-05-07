@@ -26,6 +26,15 @@ pub fn build_ssh_args(conn: &Connection, config: &AppConfig) -> Vec<String> {
     args.push("-l".to_string());
     args.push(conn.user.clone());
 
+    // 密码认证时，限制只使用密码类认证方式，避免 SSH 先尝试密钥认证
+    // keyboard-interactive 也需要支持，很多服务器用此方式提示输入密码
+    if conn.auth_type == AuthType::Password {
+        args.push("-o".to_string());
+        args.push("PreferredAuthentications=keyboard-interactive,password".to_string());
+        args.push("-o".to_string());
+        args.push("PubkeyAuthentication=no".to_string());
+    }
+
     // 密钥文件
     if matches!(conn.auth_type, AuthType::Key | AuthType::EncryptedKey) {
         if let Some(ref key_path) = conn.key_path {
@@ -48,8 +57,66 @@ pub fn build_ssh_args(conn: &Connection, config: &AppConfig) -> Vec<String> {
     args
 }
 
+/// SCP 传输方向
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScpDirection {
+    /// 上传：本地 -> 远程
+    Upload,
+    /// 下载：远程 -> 本地
+    Download,
+}
+
+/// 构建 scp 命令参数
+pub fn build_scp_args(conn: &Connection, config: &AppConfig, direction: ScpDirection, local_path: &str, remote_path: &str) -> Vec<String> {
+    let mut args = Vec::new();
+
+    // 端口
+    if conn.port != 22 {
+        args.push("-P".to_string());
+        args.push(conn.port.to_string());
+    }
+
+    // 密码认证时，限制只使用密码类认证方式
+    if conn.auth_type == AuthType::Password {
+        args.push("-o".to_string());
+        args.push("PreferredAuthentications=keyboard-interactive,password".to_string());
+        args.push("-o".to_string());
+        args.push("PubkeyAuthentication=no".to_string());
+    }
+
+    // 密钥文件
+    if matches!(conn.auth_type, AuthType::Key | AuthType::EncryptedKey) {
+        if let Some(ref key_path) = conn.key_path {
+            args.push("-i".to_string());
+            args.push(key_path.clone());
+        }
+    }
+
+    // ProxyJump
+    if let Some(ref proxy_name) = conn.proxy_jump {
+        if let Some(proxy_chain) = resolve_proxy_jump(proxy_name, config) {
+            args.push("-J".to_string());
+            args.push(proxy_chain);
+        }
+    }
+
+    // 路径参数：方向决定顺序
+    match direction {
+        ScpDirection::Upload => {
+            args.push(local_path.to_string());
+            args.push(format!("{}@{}:{}", conn.user, conn.host, remote_path));
+        }
+        ScpDirection::Download => {
+            args.push(format!("{}@{}:{}", conn.user, conn.host, remote_path));
+            args.push(local_path.to_string());
+        }
+    }
+
+    args
+}
+
 /// 递归解析 ProxyJump 链，构建 -J 参数值：user1@host1:port1,user2@host2:port2
-fn resolve_proxy_jump(start_name: &str, config: &AppConfig) -> Option<String> {
+pub(crate) fn resolve_proxy_jump(start_name: &str, config: &AppConfig) -> Option<String> {
     let mut chain = Vec::new();
     let mut current = start_name.to_string();
     let mut visited = std::collections::HashSet::new();
@@ -98,7 +165,7 @@ pub fn enter_tui_mode() -> io::Result<()> {
     Ok(())
 }
 
-/// 执行 SSH 连接
+/// 执行 SSH 连接（Stdio::inherit 模式，不支持自动密码填充）
 pub fn connect_ssh(conn: &Connection, config: &AppConfig) -> ConnectResult {
     let args = build_ssh_args(conn, config);
 
@@ -139,7 +206,7 @@ pub fn connect_ssh(conn: &Connection, config: &AppConfig) -> ConnectResult {
     }
 }
 
-/// 执行 SSH 连接，使用 PTY 模式（支持 rz/sz/trz/tsz 文件传输）。
+/// 执行 SSH 连接，使用 PTY 模式（支持 trz/tsz 文件传输和自动密码填充）。
 /// 如果 PTY 创建失败，回退到 Stdio::inherit 模式。
 pub fn connect_ssh_pty(conn: &Connection, config: &AppConfig) -> ConnectResult {
     match crate::ssh::pty::PtySession::new(conn, config) {
@@ -150,7 +217,14 @@ pub fn connect_ssh_pty(conn: &Connection, config: &AppConfig) -> ConnectResult {
                 return connect_ssh(conn, config);
             }
 
-            let result = crate::ssh::relay::run_relay(pty);
+            // Retrieve password for auto-fill if password auth
+            let password = if conn.auth_type == AuthType::Password {
+                crate::cred::retrieve_password(&conn.name).ok()
+            } else {
+                None
+            };
+
+            let result = crate::ssh::relay::run_relay(pty, password, conn.clone(), config.clone());
 
             match result {
                 crate::ssh::relay::RelayResult::Success => ConnectResult::Success,
@@ -165,39 +239,4 @@ pub fn connect_ssh_pty(conn: &Connection, config: &AppConfig) -> ConnectResult {
             connect_ssh(conn, config)
         }
     }
-}
-
-/// 创建 SSH_ASKPASS 临时脚本用于密码认证
-/// 返回 (脚本路径, 环境变量设置)
-#[allow(dead_code)]
-pub fn create_askpass_script(password: &str) -> io::Result<(std::path::PathBuf, Vec<(String, String)>)> {
-    let temp_dir = std::env::temp_dir();
-    let script_path = temp_dir.join(format!("rssh-askpass-{}", std::process::id()));
-
-    let script_content = format!(
-        "#!/bin/sh\necho '{}'",
-        password.replace('\'', "'\\''")
-    );
-
-    std::fs::write(&script_path, script_content)?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o700))?;
-    }
-
-    let env_vars = vec![
-        ("DISPLAY".to_string(), ":0".to_string()),
-        ("SSH_ASKPASS".to_string(), script_path.display().to_string()),
-        ("SSH_ASKPASS_REQUIRE".to_string(), "force".to_string()),
-    ];
-
-    Ok((script_path, env_vars))
-}
-
-/// 清理 SSH_ASKPASS 临时脚本
-#[allow(dead_code)]
-pub fn cleanup_askpass_script(path: &std::path::PathBuf) {
-    let _ = std::fs::remove_file(path);
 }

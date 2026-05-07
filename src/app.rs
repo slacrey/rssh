@@ -10,8 +10,9 @@ use ratatui::{
 use std::io;
 
 use crate::config::loader::save_config;
-use crate::config::model::AppConfig;
+use crate::config::model::{AppConfig, AuthType};
 use crate::config::validation;
+use crate::cred;
 use crate::ui::components::{Action, AppMode, FocusTarget};
 use crate::ui::edit_form::{EditForm, DeleteDialog};
 use crate::ui::layout;
@@ -245,7 +246,14 @@ impl App {
             }
             Action::EditConnection => {
                 if let Some(conn) = self.selected_conn() {
-                    self.edit_form = Some(EditForm::from_connection(conn));
+                    let mut form = EditForm::from_connection(conn);
+                    // Load password from credential store if password auth
+                    if conn.auth_type == AuthType::Password {
+                        if let Ok(stored_password) = cred::retrieve_password(&conn.name) {
+                            form.password = stored_password;
+                        }
+                    }
+                    self.edit_form = Some(form);
                     self.mode = AppMode::Editing;
                     self.focus = FocusTarget::EditForm;
                 }
@@ -309,6 +317,26 @@ impl App {
             return;
         }
 
+        // 密码认证时存储密码到凭据存储
+        let password_to_store = form.password.clone();
+        if conn.auth_type == AuthType::Password && !password_to_store.is_empty() {
+            if let Err(e) = cred::store_password(&conn.name, &password_to_store) {
+                if let Some(f) = &mut self.edit_form {
+                    f.error_message = format!("密码保存失败: {e}");
+                }
+                return;
+            }
+        }
+
+        // 编辑已有连接时，如果名称变更则重命名凭据
+        if !form.is_new {
+            let old_name = form.name.clone();
+            let new_name = conn.name.clone();
+            if old_name != new_name {
+                let _ = cred::rename_password(&old_name, &new_name);
+            }
+        }
+
         // 保存
         if form.is_new {
             self.config.connections.push(conn);
@@ -343,6 +371,9 @@ impl App {
                 return;
             }
         };
+
+        // 删除凭据存储中的密码
+        let _ = cred::delete_password(&conn_name);
 
         self.config.connections.retain(|c| c.name != conn_name);
 
